@@ -4,6 +4,23 @@
 
 ## 1. Configure `dnsmasq`
 
+On Debian, Ubuntu and Linux Mint, install `dnsmasq` if needed:
+
+```bash
+sudo apt-get install dnsmasq
+```
+
+Ensure `systemd-resolved` is already active and used by the host resolver. On systems using its stub resolver, `/etc/resolv.conf` points to `/run/systemd/resolve/stub-resolv.conf`.
+
+In `/etc/default/dnsmasq`, uncomment or set the following package-provided options:
+
+```sh
+IGNORE_RESOLVCONF=yes
+DNSMASQ_EXCEPT="lo"
+```
+
+These prevent the package from using resolvconf-managed upstream configuration and registering this dedicated instance as the default system resolver. This also avoids the incompatible `resolvconf` compatibility call on hosts using NetworkManager without systemd-networkd.
+
 Create `/etc/dnsmasq.d/local-test.conf`:
 
 ```ini
@@ -13,15 +30,26 @@ bind-interfaces
 
 address=/local.test/127.0.0.1
 address=/local.test/::1
+no-resolv
 ```
 
-Enable and start `dnsmasq`:
+Validate the configuration, enable the service and restart it to apply changes even if it is already running:
 
 ```bash
-sudo systemctl enable --now dnsmasq
+sudo dnsmasq --test
+sudo systemctl enable dnsmasq
+sudo systemctl restart dnsmasq
 ```
 
+The `no-resolv` option intentionally disables reading upstream servers from resolv.conf. A warning about no upstream servers is expected for this dedicated instance.
+
 ## 2. Configure `systemd-resolved`
+
+Create the drop-in directory if needed:
+
+```bash
+sudo mkdir -p /etc/systemd/resolved.conf.d
+```
 
 Create `/etc/systemd/resolved.conf.d/local-test.conf`:
 
@@ -60,13 +88,21 @@ Test wildcard resolution:
 ```bash
 resolvectl query foo.local.test
 resolvectl query bar.baz.local.test
+resolvectl query local.test
 ```
 
-Both names should resolve to:
+All three names should resolve to:
 
 ```text
 127.0.0.1
 ::1
+```
+
+Verify external DNS resolution and inspect the service journal:
+
+```bash
+resolvectl query github.com
+sudo journalctl -u dnsmasq -b --no-pager
 ```
 
 The resulting DNS path is:
